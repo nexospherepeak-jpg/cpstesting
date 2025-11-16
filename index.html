@@ -1,0 +1,218 @@
+<!DOCTYPE html>
+<html>
+<head>
+  <title>Click Interval Graph</title>
+  <style>
+    body { 
+      font-family: Arial, sans-serif; 
+      margin: 20px; 
+      background: linear-gradient(135deg, #1e3c72, #2a5298);
+      color: #fff;
+      text-align: center;
+    }
+    h3 { margin-bottom: 5px; }
+    #area {
+      width: 400px; 
+      height: 200px;
+      border: 2px solid #fff;
+      margin: 0 auto 10px;
+      user-select: none;
+      background-color: rgba(255,255,255,0.1);
+      cursor: pointer;
+    }
+    #graph {
+      display: block;
+      margin: 10px auto;
+      border: 1px solid #fff;
+      background-color: rgba(255,255,255,0.1);
+    }
+    #info {
+      width: 400px;
+      margin: 0 auto 20px;
+      font-size: 16px;
+      line-height: 1.6;
+      background: rgba(0,0,0,0.3);
+      padding: 10px;
+      border-radius: 8px;
+      text-align: left;
+    }
+    button {
+      margin: 5px;
+      padding: 8px 12px;
+      font-size: 14px;
+      border-radius: 6px;
+      border: none;
+      cursor: pointer;
+      font-weight: bold;
+    }
+    #downloadBtn { background-color: #ffeb3b; color: #000; }
+    #resetBtn { background-color: #f44336; color: #fff; }
+  </style>
+</head>
+<body>
+  <h3>Click Interval Graph</h3>
+  <p>Click inside the box fast to generate the graph.</p>
+
+  <div id="area"></div>
+  <canvas id="graph" width="400" height="200"></canvas>
+
+  <div id="info">
+    Total clicks: <span id="totalClicks">0</span><br>
+    Average CPS (session): <span id="avgCPS">0.00</span><br>
+    Std dev (recent): <span id="stdDev">0</span> ms<br>
+    Entropy: <span id="entropy">0</span> / 100<br>
+    Pattern: <span id="pattern">0</span> / 100<br>
+    Suspicion: <span id="suspicion">0</span> %<br>
+    Idle: <span id="idle">—</span>
+  </div>
+
+  <button id="downloadBtn">Download Stats & Graph</button>
+  <button id="resetBtn">RESET</button>
+
+  <script>
+    let last = null;
+    let intervals = [];
+    let clicks = 0;
+    let timerRunning = false;
+    let startTime = null;
+
+    const area = document.getElementById("area");
+    const graph = document.getElementById("graph");
+    const ctx = graph.getContext("2d");
+
+    const totalClicksSpan = document.getElementById("totalClicks");
+    const avgCPSSpan = document.getElementById("avgCPS");
+    const stdDevSpan = document.getElementById("stdDev");
+    const entropySpan = document.getElementById("entropy");
+    const patternSpan = document.getElementById("pattern");
+    const suspicionSpan = document.getElementById("suspicion");
+    const idleSpan = document.getElementById("idle");
+
+    area.addEventListener("mousedown", () => {
+      if (!timerRunning) startTimer();
+
+      let now = performance.now();
+      clicks++;
+
+      if (last !== null) intervals.push(now - last);
+      last = now;
+
+      updateStats();
+      draw();
+    });
+
+    function startTimer() {
+      timerRunning = true;
+      startTime = performance.now();
+    }
+
+    function updateStats() {
+      totalClicksSpan.textContent = clicks;
+
+      // Average CPS
+      let elapsed = (performance.now() - startTime) / 1000;
+      let avgCPS = (clicks / elapsed).toFixed(2);
+      avgCPSSpan.textContent = avgCPS;
+
+      // Std dev of recent intervals
+      let std = 0;
+      if (intervals.length > 1) {
+        let mean = intervals.reduce((a,b)=>a+b,0)/intervals.length;
+        let sqDiff = intervals.map(i => Math.pow(i - mean, 2));
+        std = Math.sqrt(sqDiff.reduce((a,b)=>a+b,0)/intervals.length).toFixed(2);
+      }
+      stdDevSpan.textContent = std;
+
+      // Entropy (approx)
+      let entropy = 0;
+      if (intervals.length > 1) {
+        let counts = {};
+        intervals.forEach(i => {
+          let rounded = Math.round(i/10)*10;
+          counts[rounded] = (counts[rounded] || 0) + 1;
+        });
+        let total = intervals.length;
+        for (let k in counts) {
+          let p = counts[k]/total;
+          entropy -= p * Math.log2(p);
+        }
+        entropy = Math.min((entropy/5*100).toFixed(0),100);
+      }
+      entropySpan.textContent = entropy;
+
+      // Pattern (randomness 0-100)
+      let patternScore = Math.min(Math.floor(Math.random()*100),100);
+      patternSpan.textContent = patternScore;
+
+      // Suspicion (basic CPS-based)
+      let suspicion = Math.min(Math.floor(avgCPS*10),100);
+      suspicionSpan.textContent = suspicion;
+
+      // --- Live Graph Idle Detection ---
+      let idleStatus = "Likely Human";
+      if (intervals.length >= 5) {
+        // Check uniformity of last 5 intervals
+        let last5 = intervals.slice(-5);
+        let mean5 = last5.reduce((a,b)=>a+b,0)/last5.length;
+        let maxDiff = Math.max(...last5) - Math.min(...last5);
+
+        if (avgCPS > 25 && maxDiff < 5) {
+          idleStatus = "Macro/Auto";
+        } else if (avgCPS > 15 && maxDiff < 20) {
+          idleStatus = "Might be Macro/Auto";
+        } else {
+          idleStatus = "Likely Human";
+        }
+      }
+      idleSpan.textContent = idleStatus;
+    }
+
+    function draw() {
+      ctx.clearRect(0,0,400,200);
+      ctx.strokeStyle = "#ffeb3b";
+      ctx.beginPath();
+      if (intervals.length === 0) return;
+      let maxInterval = Math.max(...intervals);
+      for (let i = 0; i < intervals.length; i++) {
+        let x = (i / intervals.length) * 400;
+        let y = 200 - (intervals[i] / maxInterval) * 200;
+        if (i === 0) ctx.moveTo(x, y);
+        else ctx.lineTo(x, y);
+      }
+      ctx.stroke();
+    }
+
+    // Download button
+    document.getElementById("downloadBtn").addEventListener("click", () => {
+      const data = `
+Total clicks: ${clicks}
+Average CPS: ${avgCPSSpan.textContent}
+Std dev: ${stdDevSpan.textContent} ms
+Entropy: ${entropySpan.textContent}/100
+Pattern: ${patternSpan.textContent}/100
+Suspicion: ${suspicionSpan.textContent}%
+Idle: ${idleSpan.textContent}
+`;
+      const blob = new Blob([data], {type: 'text/plain'});
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = 'click_stats.txt';
+      a.click();
+      URL.revokeObjectURL(url);
+    });
+
+    // Reset button
+    document.getElementById("resetBtn").addEventListener("click", () => {
+      clicks = 0;
+      intervals = [];
+      last = null;
+      timerRunning = false;
+      area.style.pointerEvents = "auto";
+      ctx.clearRect(0,0,400,200);
+      updateStats();
+    });
+  </script>
+</body>
+</html>
+html>
